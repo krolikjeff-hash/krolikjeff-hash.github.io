@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Field Capture</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#16181d">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#16181d;--panel:#22252c;--line:#363a44;--text:#eef0f4;--dim:#9aa1ad;--acc:#7c5cff;--ok:#4cc38a;--warn:#ffb020;--bad:#ff5d5d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer}
+button:active{transform:scale(.97)}
+button.primary{background:var(--acc);border-color:var(--acc);font-weight:600}
+button[disabled]{opacity:.4}
+header{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 8px) 14px 8px;border-bottom:1px solid var(--line)}
+header b{font-size:18px}
+#acct{font-size:14px;padding:6px 10px}
+#acct.on{color:var(--ok);border-color:var(--ok)}
+.screen{display:none;position:absolute;inset:0;top:var(--hdr,52px)}
+.screen.show{display:flex;flex-direction:column}
+#home{padding:16px;gap:16px;overflow:auto}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 8px;font-size:34px;border-radius:18px}
+.tile span{font-size:15px;color:var(--dim)}
+h3{margin:6px 0 0;font-size:14px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+#sent{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+#sent li{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
+#sent .t{display:flex;justify-content:space-between;gap:8px}
+#sent .s{color:var(--dim)}
+#sent .s.ok{color:var(--ok)} #sent .s.err{color:var(--bad)}
+.bar{height:6px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc);width:0}
+.hint{color:var(--dim);font-size:13px}
+/* camera */
+#cam{background:#000}
+#vid{flex:1;width:100%;object-fit:contain;background:#000}
+.camctl{display:flex;justify-content:space-around;align-items:center;padding:14px 0 calc(env(safe-area-inset-bottom) + 18px)}
+#shutter{width:74px;height:74px;border-radius:50%;background:#fff;border:6px solid #888}
+.camctl button:not(#shutter){width:54px;height:54px;border-radius:50%;font-size:22px;padding:0}
+#torch.on{background:var(--warn);color:#000}
+/* editor */
+#edit{background:#000}
+#cvwrap{flex:1;position:relative;overflow:hidden;touch-action:none}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.tools{display:flex;gap:6px;padding:8px;overflow-x:auto;background:var(--bg);border-top:1px solid var(--line)}
+.tools button{flex:0 0 auto;padding:8px 10px;font-size:14px;border-radius:10px}
+.tools button.sel{background:var(--acc);border-color:var(--acc)}
+.tools .sw{width:30px;height:30px;padding:0;border-radius:50%;border:3px solid transparent}
+.tools .sw.sel{border-color:#fff;background:none}
+.tools .sep{flex:0 0 1px;background:var(--line);margin:0 4px}
+#scaleTag{position:absolute;left:8px;top:8px;background:#000a;padding:4px 8px;border-radius:8px;font-size:13px;pointer-events:none}
+/* details */
+#details{padding:14px;gap:12px;overflow:auto}
+#items{display:flex;gap:8px;overflow-x:auto}
+#items .it{flex:0 0 auto;width:96px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:11px;position:relative}
+#items .it img{width:96px;height:96px;object-fit:cover;display:block}
+#items .it .nm{padding:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#items .it .ic{width:96px;height:96px;display:flex;align-items:center;justify-content:center;font-size:36px}
+#items .it .x{position:absolute;top:3px;right:3px;padding:0 7px;border-radius:50%;font-size:13px;background:#000b}
+label{font-size:13px;color:var(--dim)}
+select,textarea,input[type=text]{width:100%;font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px}
+textarea{min-height:110px;resize:vertical}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#recBtn.rec{background:var(--bad);border-color:var(--bad)}
+.foot{display:flex;gap:10px;margin-top:auto;padding-bottom:env(safe-area-inset-bottom)}
+.foot button{flex:1;padding:14px}
+/* modal + toast */
+#modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:9}
+#modal.show{display:flex}
+#modal .box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;width:min(92vw,380px);display:flex;flex-direction:column;gap:10px}
+#modal .t{font-weight:600}
+/* unfolded Fold / tablet: tools in a side column so the photo gets the full height */
+.side{display:flex;flex-direction:column}
+@media (min-width:700px){
+  #edit.show{flex-direction:row}
+  #edit .side{width:178px;border-left:1px solid var(--line);background:var(--bg)}
+  #edit .tools{flex-direction:column;overflow-x:hidden;overflow-y:auto;border-top:none;padding:10px}
+  #edit .tools:first-child{flex:1;flex-wrap:wrap;flex-direction:row;align-content:flex-start}
+  #edit .tools:first-child button[data-tool],#edit .tools:first-child #undo,#edit .tools:first-child #fit{flex:1 1 100%;text-align:left;font-size:15px;padding:10px 12px}
+  #edit .tools .sep{flex:1 1 100%;height:1px;margin:4px 0}
+  #edit .tools .sw{width:34px;height:34px}
+  #edit .tools:last-child{border-top:1px solid var(--line)}
+  #edit .tools:last-child button{width:100%}
+  #cam.show{flex-direction:row}
+  .camctl{flex-direction:column;justify-content:space-around;padding:18px}
+  #details.show{display:grid;grid-template-columns:1fr 1fr;align-content:start;column-gap:20px}
+  #details>#items,#details>.foot{grid-column:1 / -1}
+  #details textarea{min-height:180px}
+  .tiles{max-width:720px}
+}
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 24px);transform:translateX(-50%);background:#000d;padding:10px 14px;border-radius:10px;font-size:14px;display:none;z-index:10;max-width:90vw}
+</style>
+</head>
+<body>
+<header id="hdr"><b>Field Capture</b><button id="acct">Connect Dropbox</button></header>
+
+<section id="home" class="screen show">
+  <div class="tiles">
+    <button class="tile" id="bPhoto">📷<span>Photo</span></button>
+    <button class="tile" id="bFile">📎<span>Add files</span></button>
+    <button class="tile" id="bNote">📝<span>Note</span></button>
+  </div>
+  <input type="file" id="fileIn" multiple hidden>
+  <p class="hint" id="homeHint"></p>
+  <h3>Sent</h3>
+  <ul id="sent"></ul>
+</section>
+
+<section id="cam" class="screen">
+  <video id="vid" playsinline muted autoplay></video>
+  <div class="camctl">
+    <button id="camX" title="Cancel">✕</button>
+    <button id="shutter" title="Take photo"></button>
+    <button id="torch" title="Light">⚡</button>
+  </div>
+  <input type="file" id="camFallback" accept="image/*" capture="environment" hidden>
+</section>
+
+<section id="edit" class="screen">
+  <div id="cvwrap"><canvas id="cv"></canvas><div id="scaleTag"></div></div>
+  <div class="side">
+  <div class="tools" id="tools">
+    <button data-tool="arrow" class="sel">↗ Arrow</button>
+    <button data-tool="dim">↔ Dimension</button>
+    <button data-tool="scale">📏 Set scale</button>
+    <button data-tool="circle">◯ Circle</button>
+    <button data-tool="text">T Text</button>
+    <button data-tool="pen">✎ Pen</button>
+    <span class="sep"></span>
+    <button class="sw sel" data-color="#ff3b3b" style="background:#ff3b3b"></button>
+    <button class="sw" data-color="#ffd400" style="background:#ffd400"></button>
+    <button class="sw" data-color="#22d3ee" style="background:#22d3ee"></button>
+    <button class="sw" data-color="#ffffff" style="background:#ffffff"></button>
+    <span class="sep"></span>
+    <button id="undo">↶ Undo</button>
+    <button id="fit">⤢ Fit</button>
+  </div>
+  <div class="tools">
+    <button id="edCancel">Discard</button>
+    <span style="flex:1"></span>
+    <button id="edMore">+ Another photo</button>
+    <button id="edDone" class="primary">Next ›</button>
+  </div>
+  </div>
+</section>
+
+<section id="details" class="screen">
+  <div id="items"></div>
+  <div class="row"><button id="addMore">📎 Add files</button><button id="addPhoto">📷 Add photo</button></div>
+  <div><label for="proj">Project</label><select id="proj"></select></div>
+  <div><label for="note">Note</label><textarea id="note" placeholder="What should Claude look at? (Gboard's mic works here too)"></textarea></div>
+  <div class="row"><button id="recBtn">🎙 Record voice note</button><span id="recInfo" class="hint"></span><audio id="recPlay" controls hidden></audio><button id="recDel" hidden>Delete</button></div>
+  <div class="foot"><button id="dtCancel">Discard</button><button id="send" class="primary">Send to Claude</button></div>
+</section>
+
+<div id="modal"><div class="box"><div class="t" id="mT"></div><div class="hint" id="mH"></div><input type="text" id="mI"><div class="row" style="justify-content:flex-end"><button id="mNo">Cancel</button><button id="mOk" class="primary">OK</button></div></div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+// ---------- config ----------
+const APP_KEY = "mqsqjpk91sbl70f";                       // Dropbox app key (public; PKCE flow, no secret)
+const REDIRECT = location.origin + location.pathname;
+const CHUNK = 8 * 1024 * 1024;            // upload chunk for large files
+const WORK_MAX = 4000;                    // longest side of the editing image (px)
+const VERSION = 1;
+
+const $ = s => document.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function toast(msg, ms = 2600) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", ms); }
+function human(n) { const u = ["B","KB","MB","GB"]; let i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + " " + u[i]; }
+function pad(n) { return String(n).padStart(2, "0"); }
+function stamp(d = new Date()) { return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`; }
+function isoLocal(d = new Date()) { const o = -d.getTimezoneOffset(); return `${stamp(d).replace(" ","T").replace(/\./g,":")}${o>=0?"+":"-"}${pad(Math.floor(Math.abs(o)/60))}:${pad(Math.abs(o)%60)}`; }
+function safeName(s) { return String(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-").replace(/\s+/g, " ").trim().slice(0, 80); }
+document.documentElement.style.setProperty("--hdr", $("#hdr").offsetHeight + "px");
+
+// ---------- modal ----------
+function ask(title, hint = "", def = "", mode = "text") {
+  return new Promise(res => {
+    $("#mT").textContent = title; $("#mH").textContent = hint;
+    const i = $("#mI"); i.value = def; i.inputMode = mode; $("#modal").classList.add("show");
+    setTimeout(() => { i.focus(); i.select(); }, 50);
+    const done = v => { $("#modal").classList.remove("show"); $("#mOk").onclick = $("#mNo").onclick = i.onkeydown = null; res(v); };
+    $("#mOk").onclick = () => done(i.value.trim());
+    $("#mNo").onclick = () => done(null);
+    i.onkeydown = e => { if (e.key === "Enter") done(i.value.trim()); };
+  });
+}
+
+// ---------- screens ----------
+function show(id) { document.querySelectorAll(".screen").forEach(s => s.classList.toggle("show", s.id === id)); if (id === "edit") requestAnimationFrame(sizeCanvas); }
+
+// ---------- Dropbox auth (OAuth 2 PKCE, offline refresh token) ----------
+const tok = { get() { try { return JSON.parse(localStorage.getItem("fc.dbx") || "null"); } catch { return null; } },
+              set(v) { v ? localStorage.setItem("fc.dbx", JSON.stringify(v)) : localStorage.removeItem("fc.dbx"); } };
+function b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
+async function login() {
+  if (!APP_KEY) { toast("Dropbox app key not set yet"); return; }
+  const v = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  localStorage.setItem("fc.pkce", v);
+  const ch = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)));
+  location.href = "https://www.dropbox.com/oauth2/authorize?" + new URLSearchParams({ client_id: APP_KEY, response_type: "code",
+    code_challenge: ch, code_challenge_method: "S256", token_access_type: "offline", redirect_uri: REDIRECT });
+}
+async function finishLogin(code) {
+  const r = await fetch("https://api.dropboxapi.com/oauth2/token", { method: "POST", body: new URLSearchParams({
+    code, grant_type: "authorization_code", code_verifier: localStorage.getItem("fc.pkce") || "", client_id: APP_KEY, redirect_uri: REDIRECT }) });
+  const j = await r.json();
+  localStorage.removeItem("fc.pkce");
+  if (!j.access_token) throw new Error(j.error_description || "Dropbox sign-in failed");
+  tok.set({ access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in - 120) * 1000 });
+}
+async function accessToken(force) {
+  const t = tok.get(); if (!t) throw new Error("not connected");
+  if (!force && Date.now() < t.exp) return t.access;
+  const r = await fetch("https://api.dropboxapi.com/oauth2/token", { method: "POST", body: new URLSearchParams({
+    grant_type: "refresh_token", refresh_token: t.refresh, client_id: APP_KEY }) });
+  const j = await r.json();
+  if (!j.access_token) { if (j.error === "invalid_grant") tok.set(null); throw new Error("Dropbox token refresh failed"); }
+  t.access = j.access_token; t.exp = Date.now() + (j.expires_in - 120) * 1000; tok.set(t); return t.access;
+}
+function argHeader(o) { return JSON.stringify(o).replace(/[\u007f-￿]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")); }
+async function dbx(host, ep, arg, body, json = true) {
+  for (let attempt = 0, refreshed = false; ; attempt++) {
+    let r;
+    try {
+      const h = { Authorization: "Bearer " + await accessToken() };
+      if (host === "content") { h["Dropbox-API-Arg"] = argHeader(arg); h["Content-Type"] = "application/octet-stream"; }
+      else if (arg !== null) h["Content-Type"] = "application/json";
+      r = await fetch(`https://${host === "content" ? "content" : "api"}.dropboxapi.com/2/${ep}`,
+        { method: "POST", headers: h, body: host === "content" ? body : (arg === null ? null : JSON.stringify(arg)) });
+    } catch (e) { if (attempt < 6) { await sleep(1000 * 2 ** attempt); continue; } throw e; }
+    if (r.status === 401 && !refreshed) { refreshed = true; await accessToken(true); continue; }
+    if ((r.status === 429 || r.status >= 500) && attempt < 6) { await sleep((+r.headers.get("Retry-After") || 2 ** attempt) * 1000); continue; }
+    if (!r.ok) { const txt = await r.text(); const err = new Error(`${ep}: ${r.status} ${txt.slice(0, 200)}`); try { err.body = JSON.parse(txt); } catch {} throw err; }
+    return json ? r.json() : r;
+  }
+}
+async function upload(path, blob, onProg) {
+  const commit = { path, mode: "add", autorename: true, mute: true };
+  if (blob.size <= CHUNK) { const m = await dbx("content", "files/upload", commit, blob); onProg(blob.size); return m; }
+  let off = 0;
+  const first = blob.slice(0, CHUNK);
+  const { session_id } = await dbx("content", "files/upload_session/start", { close: false }, first);
+  off = first.size; onProg(off);
+  while (blob.size - off > CHUNK) {
+    try { await dbx("content", "files/upload_session/append_v2", { cursor: { session_id, offset: off }, close: false }, blob.slice(off, off + CHUNK)); off += CHUNK; }
+    catch (e) { const c = e.body?.error?.correct_offset; if (c === undefined) throw e; off = c; }
+    onProg(off);
+  }
+  const m = await dbx("content", "files/upload_session/finish", { cursor: { session_id, offset: off }, commit }, blob.slice(off));
+  onProg(blob.size); return m;
+}
+async function loadProjects() {
+  try {
+    const r = await dbx("content", "files/download", { path: "/_projects.json" }, null, false);
+    const j = await r.json(); if (Array.isArray(j.projects)) localStorage.setItem("fc.projects", JSON.stringify(j.projects));
+  } catch (e) { /* none yet */ }
+  fillProjects();
+}
+function refreshAcct() {
+  const on = !!tok.get(); const b = $("#acct");
+  b.textContent = on ? "Dropbox ✓" : "Connect Dropbox"; b.classList.toggle("on", on);
+  $("#homeHint").textContent = on ? "" : (APP_KEY ? "Connect Dropbox once before sending." : "Setup: Dropbox app key not set yet (captures can't be sent).");
+}
+$("#acct").onclick = async () => {
+  if (!tok.get()) return login();
+  if (await ask("Disconnect Dropbox?", "Type YES to sign this phone out.", "") === "YES") { tok.set(null); refreshAcct(); }
+};
+
+// ---------- capture state ----------
+let cap = null;   // { photos:[{orig:Blob, work:ImageBitmap|canvas, w,h, ow,oh, items:[], scale:null}], files:[File], voice:Blob|null }
+function newCap() { cap = { photos: [], files: [], voice: null }; $("#note").value = ""; setVoice(null); }
+let editing = -1;
+
+// ---------- camera ----------
+let stream = null, imgCap = null, torchOn = false;
+async function openCamera() {
+  show("cam");
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 4032 }, height: { ideal: 3024 } } });
+    $("#vid").srcObject = stream;
+    const tr = stream.getVideoTracks()[0];
+    imgCap = ("ImageCapture" in window) ? new ImageCapture(tr) : null;
+    const caps = tr.getCapabilities ? tr.getCapabilities() : {};
+    $("#torch").style.visibility = caps.torch ? "visible" : "hidden";
+  } catch (e) { closeCamera(); $("#camFallback").click(); }
+}
+function closeCamera() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; imgCap = null; torchOn = false; $("#torch").classList.remove("on"); }
+$("#torch").onclick = async () => { try { torchOn = !torchOn; await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] }); $("#torch").classList.toggle("on", torchOn); } catch { toast("No light on this camera"); } };
+$("#camX").onclick = () => { closeCamera(); show(cap && (cap.photos.length || cap.files.length) ? "details" : "home"); };
+$("#shutter").onclick = async () => {
+  let blob = null;
+  try { if (imgCap) blob = await imgCap.takePhoto(); } catch (e) { blob = null; }
+  if (!blob) {
+    const v = $("#vid"), c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext("2d").drawImage(v, 0, 0); blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.92));
+  }
+  closeCamera(); await addPhoto(blob);
+};
+$("#camFallback").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (f) await addPhoto(f); else show("home"); };
+
+async function addPhoto(blob) {
+  let bmp;
+  try { bmp = await createImageBitmap(blob, { imageOrientation: "from-image" }); } catch { toast("Couldn't open that image"); return; }
+  const ow = bmp.width, oh = bmp.height, k = Math.min(1, WORK_MAX / Math.max(ow, oh));
+  let work = bmp, w = ow, h = oh;
+  if (k < 1) { w = Math.round(ow * k); h = Math.round(oh * k); work = await createImageBitmap(bmp, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" }); bmp.close(); }
+  if (!cap) newCap();
+  cap.photos.push({ orig: blob, work, w, h, ow, oh, items: [], scale: null });
+  editing = cap.photos.length - 1; startEdit();
+}
+
+// ---------- editor ----------
+const cv = $("#cv"), ctx = cv.getContext("2d");
+let tool = "arrow", color = "#ff3b3b", view = { s: 1, tx: 0, ty: 0 }, dpr = 1;
+let drag = null;            // { item, start }
+const ptrs = new Map(); let pinch = null;
+const P = () => cap.photos[editing];
+function lwFor(p) { return Math.max(3, Math.hypot(p.w, p.h) / 380); }
+function lw() { return lwFor(P()); }
+function sizeCanvas() {
+  const r = $("#cvwrap").getBoundingClientRect(); dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); fitView(); draw();
+}
+function fitView() { const p = P(); if (!p) return; const W = cv.width / dpr, H = cv.height / dpr; const s = Math.min(W / p.w, H / p.h); view = { s, tx: (W - p.w * s) / 2, ty: (H - p.h * s) / 2 }; }
+function toImg(x, y) { return { x: (x - view.tx) / view.s, y: (y - view.ty) / view.s }; }
+function local(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+function startEdit() { show("edit"); updScaleTag(); }
+window.addEventListener("resize", () => { if ($("#edit").classList.contains("show")) sizeCanvas(); document.documentElement.style.setProperty("--hdr", $("#hdr").offsetHeight + "px"); });
+
+function fmt(v, unit) { return (unit === "mm" ? v.toFixed(1) : v.toFixed(v < 10 ? 3 : 2)) + " " + unit; }
+function measure(it) { const sc = P().scale; if (!sc) return null; return Math.hypot(it.b.x - it.a.x, it.b.y - it.a.y) / sc.pxPerUnit; }
+function updScaleTag() { const sc = P()?.scale; $("#scaleTag").textContent = sc ? `Scale set: ${fmt(sc.length, sc.unit)} reference` : "No scale: dimensions are typed in"; }
+
+function drawItems(c, p, L) {
+  for (const it of p.items) drawItem(c, it, L);
+}
+function label(c, text, x, y, L, col) {
+  c.font = `600 ${L * 5.5}px system-ui,sans-serif`; const m = c.measureText(text), pd = L * 1.6, hgt = L * 7;
+  c.fillStyle = "rgba(0,0,0,.72)"; c.fillRect(x - m.width / 2 - pd, y - hgt / 2, m.width + 2 * pd, hgt);
+  c.fillStyle = col; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(text, x, y + L * .3);
+}
+function drawItem(c, it, L) {
+  c.save(); c.strokeStyle = it.color; c.fillStyle = it.color; c.lineWidth = L; c.lineCap = "round"; c.lineJoin = "round";
+  const { a, b } = it;
+  if (it.type === "arrow" || it.type === "dim" || it.type === "scale") {
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    if (it.type === "scale") c.setLineDash([L * 3, L * 2]);
+    c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); c.setLineDash([]);
+    if (it.type === "arrow") {
+      const hl = L * 6; c.beginPath(); c.moveTo(b.x, b.y);
+      c.lineTo(b.x - hl * Math.cos(ang - .45), b.y - hl * Math.sin(ang - .45));
+      c.lineTo(b.x - hl * Math.cos(ang + .45), b.y - hl * Math.sin(ang + .45)); c.closePath(); c.fill();
+      if (it.text) label(c, it.text, a.x - Math.cos(ang) * L * 10, a.y - Math.sin(ang) * L * 10, L, it.color);
+    } else {
+      const tk = L * 4, nx = -Math.sin(ang) * tk, ny = Math.cos(ang) * tk;
+      for (const q of [a, b]) { c.beginPath(); c.moveTo(q.x - nx, q.y - ny); c.lineTo(q.x + nx, q.y + ny); c.stroke(); }
+      const t = it.type === "scale" ? "REF " + fmt(it.length, it.unit) : (it.text || "");
+      if (t) label(c, t, (a.x + b.x) / 2 + nx * 2.2, (a.y + b.y) / 2 + ny * 2.2, L, it.color);
+    }
+  } else if (it.type === "circle") {
+    c.beginPath(); c.arc(a.x, a.y, Math.max(L, Math.hypot(b.x - a.x, b.y - a.y)), 0, 2 * Math.PI); c.stroke();
+    if (it.text) label(c, it.text, a.x, a.y - Math.hypot(b.x - a.x, b.y - a.y) - L * 6, L, it.color);
+  } else if (it.type === "text") {
+    label(c, it.text, a.x, a.y, L * 1.3, it.color);
+  } else if (it.type === "pen") {
+    c.beginPath(); it.pts.forEach((q, i) => i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)); c.stroke();
+  }
+  c.restore();
+}
+function draw() {
+  const p = P(); if (!p) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(dpr * view.s, 0, 0, dpr * view.s, dpr * view.tx, dpr * view.ty);
+  ctx.imageSmoothingQuality = "high"; ctx.drawImage(p.work, 0, 0);
+  const L = lw(); drawItems(ctx, p, L); if (drag) drawItem(ctx, drag.item, L);
+  if (drag && drag.item.b) loupe(drag.item.type === "pen" ? drag.item.pts.at(-1) : drag.item.b);
+}
+function loupe(pt) {                         // magnifier so the finger doesn't hide the point
+  const W = cv.width / dpr, R = 72, z = 3;
+  const sx = pt.x * view.s + view.tx, cx = sx < W / 2 ? W - R - 12 : R + 12, cy = R + 12, s = view.s * z;
+  ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.fillStyle = "#000"; ctx.fill(); ctx.clip();
+  ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (cx - pt.x * s), dpr * (cy - pt.y * s));
+  ctx.drawImage(P().work, 0, 0); drawItems(ctx, P(), lw()); drawItem(ctx, drag.item, lw());
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(cx - 12, cy); ctx.lineTo(cx + 12, cy); ctx.moveTo(cx, cy - 12); ctx.lineTo(cx, cy + 12); ctx.stroke();
+  ctx.restore(); ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+}
+cv.addEventListener("pointerdown", e => {
+  cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, local(e));
+  if (ptrs.size === 2) {                      // two fingers: zoom / pan, abandon any stroke
+    drag = null; const [p1, p2] = [...ptrs.values()];
+    pinch = { d: Math.hypot(p2.x - p1.x, p2.y - p1.y), m: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }, v: { ...view } }; draw(); return;
+  }
+  if (ptrs.size > 2 || pinch) return;
+  const q = toImg(...Object.values(local(e)));
+  if (tool === "text") { drag = { item: { type: "text", color, a: q } }; return; }
+  drag = { item: tool === "pen" ? { type: "pen", color, pts: [q] } : { type: tool, color, a: q, b: q } };
+  draw();
+});
+cv.addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId)) return; ptrs.set(e.pointerId, local(e));
+  if (pinch && ptrs.size === 2) {
+    const [p1, p2] = [...ptrs.values()], d = Math.hypot(p2.x - p1.x, p2.y - p1.y), m = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+    const s = Math.min(40, Math.max(0.05, pinch.v.s * d / pinch.d)), ix = (pinch.m.x - pinch.v.tx) / pinch.v.s, iy = (pinch.m.y - pinch.v.ty) / pinch.v.s;
+    view = { s, tx: m.x - ix * s, ty: m.y - iy * s }; draw(); return;
+  }
+  if (!drag || drag.item.type === "text") return;
+  const q = toImg(...Object.values(local(e)));
+  if (drag.item.type === "pen") drag.item.pts.push(q); else drag.item.b = q;
+  draw();
+});
+async function endPtr(e) {
+  if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId);
+  if (pinch) { if (ptrs.size === 0) pinch = null; return; }
+  if (!drag) return;
+  const it = drag.item; drag = null; draw();
+  const p = P(), L = lw();
+  if (it.type !== "text" && it.type !== "pen" && Math.hypot(it.b.x - it.a.x, it.b.y - it.a.y) < L * 3) return;  // a tap, not a stroke
+  if (it.type === "text") { const t = await ask("Text", "", ""); if (!t) return; it.text = t; }
+  else if (it.type === "arrow") { const t = await ask("Label for the arrow (optional)", "", ""); if (t === null) return; if (t) it.text = t; }
+  else if (it.type === "circle") { const t = await ask("Label for the circle (optional)", "", ""); if (t === null) return; if (t) it.text = t; }
+  else if (it.type === "scale") {
+    const t = await ask("Known length of this line", "e.g. 6 in, 150 mm, 0.5 (inches if no unit)", "", "decimal"); if (!t) return;
+    const m = t.match(/^\s*([\d.]+)\s*(mm|cm|in|"|ft)?\s*$/i); if (!m || !(+m[1] > 0)) { toast("Use a number with in, mm, cm or ft"); return; }
+    let len = +m[1], unit = (m[2] || "in").toLowerCase().replace('"', "in");
+    if (unit === "cm") { len *= 10; unit = "mm"; } if (unit === "ft") { len *= 12; unit = "in"; }
+    p.items = p.items.filter(x => x.type !== "scale");
+    it.length = len; it.unit = unit;
+    p.scale = { length: len, unit, pxPerUnit: Math.hypot(it.b.x - it.a.x, it.b.y - it.a.y) / len, a: it.a, b: it.b };
+    for (const d of p.items) if (d.type === "dim" && d.auto) { d.value = measure(d); d.unit = unit; d.text = "≈ " + fmt(d.value, unit); }
+    updScaleTag();
+  } else if (it.type === "dim") {
+    const v = measure(it);
+    const t = await ask(v !== null ? "Dimension (measured from the scale)" : "Dimension", v !== null ? "Edit if you know the real value." : "No scale set: type the value, e.g. 0.38 in", v !== null ? fmt(v, p.scale.unit) : "", "text");
+    if (t === null) return;
+    it.auto = v !== null && t === fmt(v, p.scale.unit);
+    if (v !== null) { it.value = v; it.unit = p.scale.unit; }
+    it.text = it.auto ? "≈ " + t : t;
+  }
+  p.items.push(it); draw();
+}
+cv.addEventListener("pointerup", endPtr); cv.addEventListener("pointercancel", e => { ptrs.delete(e.pointerId); drag = null; if (!ptrs.size) pinch = null; draw(); });
+document.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => { tool = b.dataset.tool; document.querySelectorAll("[data-tool]").forEach(x => x.classList.toggle("sel", x === b)); if (tool === "scale") toast("Draw along something of known length (a rule)"); });
+document.querySelectorAll("[data-color]").forEach(b => b.onclick = () => { color = b.dataset.color; document.querySelectorAll("[data-color]").forEach(x => x.classList.toggle("sel", x === b)); });
+$("#undo").onclick = () => { const p = P(); const it = p.items.pop(); if (it?.type === "scale") { p.scale = null; updScaleTag(); } draw(); };
+$("#fit").onclick = () => { fitView(); draw(); };
+$("#edCancel").onclick = () => { cap.photos.splice(editing, 1); editing = -1; show(cap.photos.length || cap.files.length ? "details" : "home"); renderItems(); };
+$("#edDone").onclick = () => { editing = -1; renderItems(); show("details"); };
+$("#edMore").onclick = () => { editing = -1; openCamera(); };
+
+// ---------- details ----------
+function fillProjects() {
+  const sel = $("#proj"), cur = sel.value || localStorage.getItem("fc.lastProject") || "";
+  let list = []; try { list = JSON.parse(localStorage.getItem("fc.projects") || "[]"); } catch {}
+  let extra = []; try { extra = JSON.parse(localStorage.getItem("fc.extraProjects") || "[]"); } catch {}
+  sel.textContent = "";
+  const opt = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); };
+  opt("", "Decide later / say in the note");
+  for (const p of [...new Set([...extra, ...list])]) opt(p, p.split("/").pop() + (p.includes("/") ? "  (" + p.split("/").slice(0, -1).join(" / ") + ")" : ""));
+  opt("__new", "New project…");
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : "";
+}
+$("#proj").onchange = async e => {
+  if (e.target.value !== "__new") return;
+  const n = await ask("New project name", "", "");
+  if (n) { const x = JSON.parse(localStorage.getItem("fc.extraProjects") || "[]"); x.unshift(safeName(n)); localStorage.setItem("fc.extraProjects", JSON.stringify([...new Set(x)].slice(0, 20))); fillProjects(); e.target.value = safeName(n); }
+  else e.target.value = "";
+};
+function renderItems() {
+  const box = $("#items"); box.textContent = "";
+  if (!cap) return;
+  const add = (thumb, name, onOpen, onDel) => {
+    const d = document.createElement("div"); d.className = "it";
+    d.appendChild(thumb); const n = document.createElement("div"); n.className = "nm"; n.textContent = name; d.appendChild(n);
+    const x = document.createElement("button"); x.className = "x"; x.textContent = "×"; x.onclick = ev => { ev.stopPropagation(); onDel(); renderItems(); }; d.appendChild(x);
+    if (onOpen) d.onclick = onOpen; box.appendChild(d);
+  };
+  cap.photos.forEach((p, i) => {
+    const c = document.createElement("canvas"), k = 192 / Math.max(p.w, p.h); c.width = Math.round(p.w * k); c.height = Math.round(p.h * k);
+    const g = c.getContext("2d"); g.scale(k, k); g.drawImage(p.work, 0, 0); drawItems(g, p, lwFor(p));
+    const img = document.createElement("img"); img.src = c.toDataURL("image/jpeg", .7);
+    add(img, `Photo ${i + 1}` + (p.items.length ? ` · ${p.items.length} marks` : ""), () => { editing = i; startEdit(); }, () => cap.photos.splice(i, 1));
+  });
+  cap.files.forEach((f, i) => {
+    let th;
+    if (f.type.startsWith("image/") && f.size < 30e6) { th = document.createElement("img"); th.src = URL.createObjectURL(f); }
+    else { th = document.createElement("div"); th.className = "ic"; th.textContent = f.type.startsWith("video/") ? "🎬" : f.type.startsWith("audio/") ? "🎧" : "📄"; }
+    add(th, `${f.name} · ${human(f.size)}`, null, () => cap.files.splice(i, 1));
+  });
+}
+
+$("#addMore").onclick = () => $("#fileIn").click();
+$("#addPhoto").onclick = () => openCamera();
+$("#dtCancel").onclick = async () => { if (await ask("Discard this capture?", "Type YES to throw it away.", "") === "YES") { cap = null; show("home"); } };
+
+// voice note
+let rec = null, recChunks = [], recT0 = 0, recTimer = null;
+function setVoice(b) {
+  if (cap) cap.voice = b; const a = $("#recPlay");
+  if (b) { a.src = URL.createObjectURL(b); a.hidden = false; $("#recDel").hidden = false; $("#recBtn").textContent = "🎙 Re-record"; }
+  else { a.removeAttribute("src"); a.hidden = true; $("#recDel").hidden = true; $("#recBtn").textContent = "🎙 Record voice note"; $("#recInfo").textContent = ""; }
+}
+$("#recDel").onclick = () => setVoice(null);
+$("#recBtn").onclick = async () => {
+  if (rec) { rec.stop(); return; }
+  let s; try { s = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast("Microphone not allowed"); return; }
+  const mt = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  rec = new MediaRecorder(s, mt ? { mimeType: mt } : undefined); recChunks = [];
+  rec.ondataavailable = e => e.data.size && recChunks.push(e.data);
+  rec.onstop = () => { s.getTracks().forEach(t => t.stop()); clearInterval(recTimer); $("#recBtn").classList.remove("rec");
+    const b = new Blob(recChunks, { type: rec.mimeType || "audio/webm" }); rec = null; setVoice(b);
+    $("#recInfo").textContent = `${Math.round((Date.now() - recT0) / 1000)} s`; };
+  rec.start(1000); recT0 = Date.now(); $("#recBtn").classList.add("rec"); $("#recBtn").textContent = "⏹ Stop";
+  recTimer = setInterval(() => $("#recInfo").textContent = `recording ${Math.round((Date.now() - recT0) / 1000)} s`, 500);
+};
+
+// ---------- home actions ----------
+$("#bPhoto").onclick = () => { newCap(); openCamera(); };
+$("#bFile").onclick = () => { newCap(); $("#fileIn").click(); };
+$("#bNote").onclick = () => { newCap(); renderItems(); show("details"); setTimeout(() => $("#note").focus(), 100); };
+$("#fileIn").onchange = e => { const fs = [...e.target.files]; e.target.value = ""; if (!fs.length) return; if (!cap) newCap(); cap.files.push(...fs); renderItems(); show("details"); };
+
+// ---------- send / upload queue ----------
+const queue = []; let running = false, wake = null;
+function sentList() { try { return JSON.parse(localStorage.getItem("fc.sent") || "[]"); } catch { return []; } }
+function saveSent(l) { localStorage.setItem("fc.sent", JSON.stringify(l.slice(0, 30))); }
+function renderSent() {
+  const ul = $("#sent"); ul.textContent = "";
+  const live = queue.map(j => j.rec);
+  for (const r of [...live, ...sentList()]) {
+    const li = document.createElement("li"), t = document.createElement("div"); t.className = "t";
+    const a = document.createElement("span"); a.textContent = `${r.folder}`; const b = document.createElement("span"); b.className = "s " + (r.status === "sent" ? "ok" : r.status === "failed" ? "err" : "");
+    b.textContent = r.status === "uploading" ? `${Math.floor(100 * r.done / Math.max(1, r.total))}%` : r.status; t.append(a, b); li.appendChild(t);
+    const d = document.createElement("div"); d.className = "hint"; d.textContent = `${r.count} item(s), ${human(r.total)}` + (r.error ? ` · ${r.error}` : ""); li.appendChild(d);
+    if (r.status === "uploading" || r.status === "queued") { const bar = document.createElement("div"); bar.className = "bar"; const i = document.createElement("i"); i.style.width = (100 * r.done / Math.max(1, r.total)) + "%"; bar.appendChild(i); li.appendChild(bar); }
+    ul.appendChild(li);
+  }
+}
+async function flatten(p) {
+  const c = new OffscreenCanvas(p.w, p.h), g = c.getContext("2d"); g.drawImage(p.work, 0, 0); drawItems(g, p, lwFor(p));
+  return c.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+}
+function extOf(b, dflt) { const t = b.type || ""; return t.includes("png") ? ".png" : t.includes("webp") ? ".webp" : t.includes("heic") ? ".heic" : t.includes("mp4") ? ".m4a" : t.includes("webm") ? ".webm" : t.includes("ogg") ? ".ogg" : dflt; }
+$("#send").onclick = async () => {
+  if (!tok.get()) { toast(APP_KEY ? "Connect Dropbox first (tap the button at top right)" : "Dropbox isn't set up yet"); return; }
+  const note = $("#note").value.trim();
+  if (!cap.photos.length && !cap.files.length && !cap.voice && !note) { toast("Nothing to send"); return; }
+  const project = $("#proj").value === "__new" ? "" : $("#proj").value;
+  if (project) localStorage.setItem("fc.lastProject", project);
+  const when = new Date(), folder = `${stamp(when)}${project ? " " + safeName(project.split("/").pop()) : ""}`;
+  const files = [], meta = { app: "field-capture", version: VERSION, created: isoLocal(when), project, note, photos: [], files: [], voice: null };
+  for (const [i, p] of cap.photos.entries()) {
+    const n = cap.photos.length > 1 ? `photo ${i + 1}` : "photo";
+    const o = `${n}${extOf(p.orig, ".jpg")}`; files.push({ name: o, blob: p.orig });
+    const pm = { original: o, width: p.ow, height: p.oh, annotated: null,
+      annotation_space: { width: p.w, height: p.h, note: "annotation coordinates are pixels in an image of this size (the original scaled down)" },
+      scale: p.scale ? { length: p.scale.length, unit: p.scale.unit, px_per_unit: +p.scale.pxPerUnit.toFixed(4), from: { x: Math.round(p.scale.a.x), y: Math.round(p.scale.a.y) }, to: { x: Math.round(p.scale.b.x), y: Math.round(p.scale.b.y) } } : null,
+      marks: p.items.map(it => { const m = { type: it.type, color: it.color };
+        if (it.a) m.from = { x: Math.round(it.a.x), y: Math.round(it.a.y) }; if (it.b) m.to = { x: Math.round(it.b.x), y: Math.round(it.b.y) };
+        if (it.pts) m.points = it.pts.filter((_, k) => k % 3 === 0).map(q => [Math.round(q.x), Math.round(q.y)]);
+        if (it.text) m.text = it.text;
+        if (it.type === "dim") { m.measured_from_scale = it.value != null ? +it.value.toFixed(4) : null; m.unit = it.unit || null; m.typed_by_jeff = !it.auto; }
+        if (it.type === "scale") { m.length = it.length; m.unit = it.unit; }
+        if (it.type === "dim" || it.type === "scale" || it.type === "arrow") m.length_px = +Math.hypot(it.b.x - it.a.x, it.b.y - it.a.y).toFixed(1);
+        return m; }) };
+    if (p.items.length) { pm.annotated = `${n} - marked.jpg`; files.push({ name: pm.annotated, blob: await flatten(p) }); }
+    meta.photos.push(pm);
+  }
+  const used = new Set(files.map(f => f.name));
+  for (const f of cap.files) { let n = safeName(f.name) || "file"; while (used.has(n)) n = "copy " + n; used.add(n); files.push({ name: n, blob: f }); meta.files.push({ name: n, size: f.size, type: f.type, last_modified: f.lastModified ? isoLocal(new Date(f.lastModified)) : null }); }
+  if (cap.voice) { meta.voice = "voice note" + extOf(cap.voice, ".webm"); files.push({ name: meta.voice, blob: cap.voice }); }
+  files.push({ name: "capture.json", blob: new Blob([JSON.stringify(meta, null, 2)], { type: "application/json" }) });   // last: marks the capture complete
+  const total = files.reduce((s, f) => s + f.blob.size, 0);
+  queue.push({ folder, files, rec: { folder, count: files.length - 1, total, done: 0, status: "queued", at: Date.now() } });
+  cap = null; show("home"); renderSent(); runQueue();
+};
+async function runQueue() {
+  if (running) return; running = true;
+  try { if ("wakeLock" in navigator) wake = await navigator.wakeLock.request("screen"); } catch {}
+  while (queue.length) {
+    const j = queue[0], r = j.rec; r.status = "uploading"; renderSent();
+    try {
+      let base = 0;
+      for (const f of j.files) {
+        await upload(`/${j.folder}/${f.name}`, f.blob, n => { r.done = base + n; renderSent(); });
+        base += f.blob.size;
+      }
+      r.status = "sent";
+    } catch (e) { r.status = "failed"; r.error = String(e.message || e).slice(0, 120); }
+    queue.shift(); const l = sentList(); l.unshift(r); saveSent(l); renderSent();
+    if (r.status === "sent") toast("Sent: " + r.folder);
+  }
+  try { await wake?.release(); } catch {} wake = null; running = false;
+}
+window.addEventListener("beforeunload", e => { if (queue.length) { e.preventDefault(); e.returnValue = ""; } });
+document.addEventListener("visibilitychange", async () => { if (document.visibilityState === "visible" && running && !wake) try { wake = await navigator.wakeLock.request("screen"); } catch {} });
+
+// ---------- files shared from other apps (Android share sheet) ----------
+async function takeShared() {
+  if (!navigator.serviceWorker?.controller) return;
+  const files = await new Promise(res => {
+    const ch = new MessageChannel(); ch.port1.onmessage = e => res(e.data || []);
+    navigator.serviceWorker.controller.postMessage({ type: "get-share" }, [ch.port2]); setTimeout(() => res([]), 4000);
+  });
+  if (!files.length) return;
+  newCap();
+  const imgs = files.filter(f => f.type.startsWith("image/") && f.size < 40e6);
+  cap.files.push(...files.filter(f => !imgs.includes(f)));
+  for (const f of imgs) { await addPhoto(f); editing = -1; }
+  renderItems(); show("details");
+}
+
+// ---------- start ----------
+(async () => {
+  const q = new URLSearchParams(location.search);
+  if (q.get("code")) { try { await finishLogin(q.get("code")); toast("Dropbox connected"); } catch (e) { toast(e.message, 5000); } history.replaceState(null, "", REDIRECT); }
+  if ("serviceWorker" in navigator) { try { await navigator.serviceWorker.register("sw.js"); } catch {} }
+  refreshAcct(); fillProjects(); renderSent();
+  if (tok.get()) loadProjects();
+  if (q.has("share")) { history.replaceState(null, "", REDIRECT); if (!navigator.serviceWorker.controller) await new Promise(r => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true })); takeShared(); }
+})();
+window.__fc = { addPhoto, get cap() { return cap; }, show };
+</script>
+</body>
+</html>
