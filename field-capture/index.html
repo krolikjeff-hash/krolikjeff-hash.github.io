@@ -22,9 +22,11 @@ header b{font-size:18px}
 .screen{display:none;position:absolute;inset:0;top:var(--hdr,52px)}
 .screen.show{display:flex;flex-direction:column}
 #home{padding:16px;gap:16px;overflow:auto}
-.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-.tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 8px;font-size:34px;border-radius:18px}
-.tile span{font-size:15px;color:var(--dim)}
+.tiles{display:grid;grid-template-columns:1fr;grid-auto-rows:1fr;gap:12px;flex:1;max-height:620px}
+.tile{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:18px;padding:16px;font-size:52px;border-radius:18px}
+@media (min-width:700px){.tiles{grid-template-columns:repeat(3,1fr);max-height:420px}.tile{flex-direction:column}}
+.tile span{font-size:17px;color:var(--dim)}
+#lastSent{margin:0;text-align:center}
 h3{margin:6px 0 0;font-size:14px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
 #sent{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 #sent li{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
@@ -82,7 +84,7 @@ textarea{min-height:110px;resize:vertical}
   #edit .side{width:178px;border-left:1px solid var(--line);background:var(--bg)}
   #edit .tools{flex-direction:column;overflow-x:hidden;overflow-y:auto;border-top:none;padding:10px}
   #edit .tools:first-child{flex:1;flex-wrap:wrap;flex-direction:row;align-content:flex-start}
-  #edit .tools:first-child button[data-tool],#edit .tools:first-child #undo,#edit .tools:first-child #fit{flex:1 1 100%;text-align:left;font-size:15px;padding:10px 12px}
+  #edit .tools:first-child button[data-tool],#edit .tools:first-child #undo,#edit .tools:first-child #fit,#edit .tools:first-child #rot{flex:1 1 100%;text-align:left;font-size:15px;padding:10px 12px}
   #edit .tools .sep{flex:1 1 100%;height:1px;margin:4px 0}
   #edit .tools .sw{width:34px;height:34px}
   #edit .tools:last-child{border-top:1px solid var(--line)}
@@ -108,8 +110,8 @@ textarea{min-height:110px;resize:vertical}
   </div>
   <input type="file" id="fileIn" multiple hidden>
   <p class="hint" id="homeHint"></p>
-  <h3>Sent</h3>
   <ul id="sent"></ul>
+  <p class="hint" id="lastSent"></p>
 </section>
 
 <section id="cam" class="screen">
@@ -141,6 +143,7 @@ textarea{min-height:110px;resize:vertical}
     <span class="sep"></span>
     <button id="undo">↶ Undo</button>
     <button id="fit">⤢ Fit</button>
+    <button id="rot">⟳ Rotate</button>
   </div>
   <div class="tools">
     <button id="edCancel">Discard</button>
@@ -550,6 +553,17 @@ $("#selEdit").onclick = async () => {
   snapshot(); p.items[sel] = it; syncScale(); draw();
 };
 $("#fit").onclick = () => { fitView(); draw(); };
+$("#rot").onclick = () => {                   // turn the photo 90° clockwise; marks (and undo steps) turn with it
+  const p = P(); if (!p) return; cancelEdit(); select(null);
+  const H = p.h, turn = q => { const x = q.x; q.x = H - q.y; q.y = x; };
+  const fix = items => { for (const it of items) { if (it.a) turn(it.a); if (it.b) turn(it.b); it.pts?.forEach(turn); } };
+  const c = new OffscreenCanvas(p.h, p.w), g = c.getContext("2d");
+  g.translate(p.h, 0); g.rotate(Math.PI / 2); g.drawImage(p.work, 0, 0);
+  const old = p.work; p.work = c.transferToImageBitmap(); old.close?.();
+  [p.w, p.h] = [p.h, p.w]; [p.ow, p.oh] = [p.oh, p.ow];
+  fix(p.items); (p.hist || []).forEach(h => fix(h.items)); syncScale();
+  p.rot = ((p.rot || 0) + 90) % 360; fitView(); draw();
+};
 $("#edCancel").onclick = () => { cap.photos.splice(editing, 1); editing = -1; show(cap.photos.length || cap.files.length ? "details" : "home"); renderItems(); };
 $("#edDone").onclick = () => { editing = -1; renderItems(); show("details"); };
 $("#edMore").onclick = () => { editing = -1; openCamera(); };
@@ -632,8 +646,11 @@ function sentList() { try { return JSON.parse(localStorage.getItem("fc.sent") ||
 function saveSent(l) { localStorage.setItem("fc.sent", JSON.stringify(l.slice(0, 30))); }
 function renderSent() {
   const ul = $("#sent"); ul.textContent = "";
-  const live = queue.map(j => j.rec);
-  for (const r of [...live, ...sentList()]) {
+  const live = queue.map(j => j.rec), hist = sentList(), last = hist[0];
+  // only what is in flight (or just failed) gets a card; finished sends shrink to one line
+  const lastEl = $("#lastSent"); lastEl.textContent = "";
+  if (last && last.status === "sent") lastEl.textContent = `Last sent ✓ ${last.folder}`;
+  for (const r of [...live, ...(last && last.status === "failed" ? [last] : [])]) {
     const li = document.createElement("li"), t = document.createElement("div"); t.className = "t";
     const a = document.createElement("span"); a.textContent = `${r.folder}`; const b = document.createElement("span"); b.className = "s " + (r.status === "sent" ? "ok" : r.status === "failed" ? "err" : "");
     b.textContent = r.status === "uploading" ? `${Math.floor(100 * r.done / Math.max(1, r.total))}%` : r.status; t.append(a, b); li.appendChild(t);
@@ -641,6 +658,13 @@ function renderSent() {
     if (r.status === "uploading" || r.status === "queued") { const bar = document.createElement("div"); bar.className = "bar"; const i = document.createElement("i"); i.style.width = (100 * r.done / Math.max(1, r.total)) + "%"; bar.appendChild(i); li.appendChild(bar); }
     ul.appendChild(li);
   }
+}
+async function rotatedOriginal(p) {          // full-resolution original turned to match the editor
+  const b = await createImageBitmap(p.orig, { imageOrientation: "from-image" }), r = p.rot;
+  const w = r % 180 ? b.height : b.width, h = r % 180 ? b.width : b.height;
+  const c = new OffscreenCanvas(w, h), g = c.getContext("2d");
+  g.translate(w / 2, h / 2); g.rotate(r * Math.PI / 180); g.drawImage(b, -b.width / 2, -b.height / 2); b.close();
+  return c.convertToBlob({ type: "image/jpeg", quality: 0.92 });
 }
 async function flatten(p) {
   const c = new OffscreenCanvas(p.w, p.h), g = c.getContext("2d"); g.drawImage(p.work, 0, 0); drawItems(g, p, lwFor(p));
@@ -657,8 +681,10 @@ $("#send").onclick = async () => {
   const files = [], meta = { app: "field-capture", version: VERSION, created: isoLocal(when), project, note, photos: [], files: [], voice: null };
   for (const [i, p] of cap.photos.entries()) {
     const n = cap.photos.length > 1 ? `photo ${i + 1}` : "photo";
-    const o = `${n}${extOf(p.orig, ".jpg")}`; files.push({ name: o, blob: p.orig });
-    const pm = { original: o, width: p.ow, height: p.oh, annotated: null,
+    let ob = p.orig, rot = 0;
+    if (p.rot) { try { ob = await rotatedOriginal(p); rot = p.rot; } catch { toast("Couldn't rotate the full-size photo; sending it unrotated"); } }
+    const o = `${n}${rot ? ".jpg" : extOf(p.orig, ".jpg")}`; files.push({ name: o, blob: ob });
+    const pm = { original: o, width: rot || !p.rot ? p.ow : (p.rot % 180 ? p.oh : p.ow), height: rot || !p.rot ? p.oh : (p.rot % 180 ? p.ow : p.oh), rotated_cw: p.rot || 0, original_rotated: !!rot, annotated: null,
       annotation_space: { width: p.w, height: p.h, note: "annotation coordinates are pixels in an image of this size (the original scaled down)" },
       scale: p.scale ? { length: p.scale.length, unit: p.scale.unit, px_per_unit: +p.scale.pxPerUnit.toFixed(4), from: { x: Math.round(p.scale.a.x), y: Math.round(p.scale.a.y) }, to: { x: Math.round(p.scale.b.x), y: Math.round(p.scale.b.y) } } : null,
       marks: p.items.map(it => { const m = { type: it.type, color: it.color };
