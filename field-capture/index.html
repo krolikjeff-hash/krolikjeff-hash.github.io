@@ -22,9 +22,35 @@ header b{font-size:18px}
 .screen{display:none;position:absolute;inset:0;top:var(--hdr,52px)}
 .screen.show{display:flex;flex-direction:column}
 #home{padding:16px;gap:16px;overflow:auto}
-.tiles{display:grid;grid-template-columns:1fr;grid-auto-rows:1fr;gap:12px;flex:1;max-height:620px}
-.tile{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:18px;padding:16px;font-size:52px;border-radius:18px}
-@media (min-width:700px){.tiles{grid-template-columns:repeat(3,1fr);max-height:420px}.tile{flex-direction:column}}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:12px 6px;font-size:30px;border-radius:16px}
+#home>.hint:empty,#sent:empty{display:none}
+#home .sect{display:flex;justify-content:space-between;align-items:center;margin-top:4px}
+#home .sect button{padding:4px 12px}
+#thrList{display:flex;flex-direction:column;gap:8px}
+.thr{display:block;text-align:left;width:100%;padding:12px 14px}
+.thr .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.thr .ttl{font-weight:600}
+.badge{background:var(--warn);color:#000;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700;white-space:nowrap}
+.thr .sub{color:var(--dim);font-size:13px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#thrHead{display:flex;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line)}
+#thrHead>div{min-width:0} #thrHead b{display:block}
+#msgs{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;padding:10px 12px;border-radius:14px;background:var(--panel);border:1px solid var(--line);white-space:pre-wrap;font-size:15px;align-self:flex-start}
+.msg.me{align-self:flex-end;background:#2b2450;border-color:#4a3d8f}
+.msg.ask{border:2px solid var(--warn);max-width:100%;align-self:stretch}
+.msg.ask.done{border:1px solid var(--line);opacity:.75}
+.msg .q{font-size:11px;font-weight:700;color:var(--warn);letter-spacing:.05em;margin-bottom:3px}
+.msg.done .q{color:var(--dim)}
+.msg .when{display:block;color:var(--dim);font-size:11px;margin-top:4px}
+.msg .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.msg .acts button{padding:8px 10px;font-size:14px}
+.thrBar{display:flex;gap:8px;padding:8px 14px calc(env(safe-area-inset-bottom) + 8px);border-top:1px solid var(--line)}
+.thrBar button{flex:1}
+#replyBox{background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:10px 12px}
+#replyBox[hidden]{display:none}
+#replyBox .chk{display:flex;gap:10px;align-items:flex-start;color:var(--text);font-size:14px;margin-top:8px}
+#replyBox .chk input{width:20px;height:20px;flex:0 0 auto;margin:0}
 .tile span{font-size:17px;color:var(--dim)}
 #lastSent{margin:0;text-align:center}
 h3{margin:6px 0 0;font-size:14px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
@@ -92,7 +118,8 @@ textarea{min-height:110px;resize:vertical}
   #cam.show{flex-direction:row}
   .camctl{flex-direction:column;justify-content:space-around;padding:18px}
   #details.show{display:grid;grid-template-columns:1fr 1fr;align-content:start;column-gap:20px}
-  #details>#items,#details>.foot{grid-column:1 / -1}
+  #details>#items,#details>.foot,#details>#replyBox{grid-column:1 / -1}
+  #thread .msg{max-width:70%} #thread .msg.ask{max-width:100%}
   #details textarea{min-height:180px}
   .tiles{max-width:720px}
 }
@@ -112,6 +139,15 @@ textarea{min-height:110px;resize:vertical}
   <p class="hint" id="homeHint"></p>
   <ul id="sent"></ul>
   <p class="hint" id="lastSent"></p>
+  <div class="sect"><h3>Claude threads</h3><button id="thrRefresh" title="Refresh">↻</button></div>
+  <div id="thrList"></div>
+  <p class="hint" id="thrHint"></p>
+</section>
+
+<section id="thread" class="screen">
+  <div id="thrHead"><button id="thrBack">‹ Back</button><div><b id="thrTitle"></b><span class="hint" id="thrProj"></span></div></div>
+  <div id="msgs"></div>
+  <div class="thrBar"><button id="tPhoto">📷 Photo</button><button id="tFile">📎 Files</button><button id="tNote">📝 Note</button></div>
 </section>
 
 <section id="cam" class="screen">
@@ -155,6 +191,7 @@ textarea{min-height:110px;resize:vertical}
 </section>
 
 <section id="details" class="screen">
+  <div id="replyBox" hidden></div>
   <div id="items"></div>
   <div class="row"><button id="addMore">📎 Add files</button><button id="addPhoto">📷 Add photo</button></div>
   <div><label for="proj">Project</label><select id="proj"></select></div>
@@ -281,7 +318,8 @@ $("#acct").onclick = async () => {
 
 // ---------- capture state ----------
 let cap = null;   // { photos:[{orig:Blob, work:ImageBitmap|canvas, w,h, ow,oh, items:[], scale:null}], files:[File], voice:Blob|null }
-function newCap() { cap = { photos: [], files: [], voice: null }; $("#note").value = ""; setVoice(null); }
+function newCap() { cap = { photos: [], files: [], voice: null, thread: null, answers: [] }; $("#note").value = ""; setVoice(null); }
+const homeOf = () => cap?.thread && curThread?.id === cap.thread.id ? "thread" : "home";   // where a capture returns to
 let editing = -1;
 
 // ---------- camera ----------
@@ -299,7 +337,7 @@ async function openCamera() {
 }
 function closeCamera() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; imgCap = null; torchOn = false; $("#torch").classList.remove("on"); }
 $("#torch").onclick = async () => { try { torchOn = !torchOn; await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] }); $("#torch").classList.toggle("on", torchOn); } catch { toast("No light on this camera"); } };
-$("#camX").onclick = () => { closeCamera(); show(cap && (cap.photos.length || cap.files.length) ? "details" : "home"); };
+$("#camX").onclick = () => { closeCamera(); show(cap && (cap.photos.length || cap.files.length) ? "details" : homeOf()); };
 $("#shutter").onclick = async () => {
   let blob = null;
   try { if (imgCap) blob = await imgCap.takePhoto(); } catch (e) { blob = null; }
@@ -309,7 +347,7 @@ $("#shutter").onclick = async () => {
   }
   closeCamera(); await addPhoto(blob);
 };
-$("#camFallback").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (f) await addPhoto(f); else show("home"); };
+$("#camFallback").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (f) await addPhoto(f); else show(homeOf()); };
 
 async function addPhoto(blob) {
   let bmp;
@@ -564,7 +602,7 @@ $("#rot").onclick = () => {                   // turn the photo 90° clockwise; 
   fix(p.items); (p.hist || []).forEach(h => fix(h.items)); syncScale();
   p.rot = ((p.rot || 0) + 90) % 360; fitView(); draw();
 };
-$("#edCancel").onclick = () => { cap.photos.splice(editing, 1); editing = -1; show(cap.photos.length || cap.files.length ? "details" : "home"); renderItems(); };
+$("#edCancel").onclick = () => { cap.photos.splice(editing, 1); editing = -1; show(cap.photos.length || cap.files.length ? "details" : homeOf()); renderItems(); };
 $("#edDone").onclick = () => { editing = -1; renderItems(); show("details"); };
 $("#edMore").onclick = () => { editing = -1; openCamera(); };
 
@@ -607,11 +645,26 @@ function renderItems() {
     else { th = document.createElement("div"); th.className = "ic"; th.textContent = f.type.startsWith("video/") ? "🎬" : f.type.startsWith("audio/") ? "🎧" : "📄"; }
     add(th, `${f.name} · ${human(f.size)}`, null, () => cap.files.splice(i, 1));
   });
+  renderReplyBox();
+}
+function renderReplyBox() {                 // "Reply in <thread>" + which open questions this capture answers
+  const box = $("#replyBox"); box.textContent = ""; box.hidden = !cap?.thread; if (!cap?.thread) return;
+  const h = document.createElement("div"); h.style.fontWeight = "600"; h.textContent = "Reply in: " + cap.thread.title; box.appendChild(h);
+  const open = (curThread?.id === cap.thread.id ? curThread.items || [] : []).filter(i => i.kind === "ask" && i.status === "open");
+  if (open.length) { const l = document.createElement("div"); l.className = "hint"; l.textContent = "This answers (tick all that apply):"; box.appendChild(l); }
+  for (const i of open) {
+    const lab = document.createElement("label"); lab.className = "chk"; const c = document.createElement("input"); c.type = "checkbox";
+    c.checked = cap.answers.includes(i.id);
+    c.onchange = () => { cap.answers = c.checked ? [...new Set([...cap.answers, i.id])] : cap.answers.filter(x => x !== i.id); };
+    const t = document.createElement("span"); t.textContent = i.text; lab.append(c, t); box.appendChild(lab);
+  }
+  const pj = cap.thread.project;
+  if (pj) { const sel = $("#proj"); if (![...sel.options].some(o => o.value === pj)) { const o = document.createElement("option"); o.value = pj; o.textContent = pj.split("/").pop(); sel.insertBefore(o, sel.options[1]); } sel.value = pj; }
 }
 
 $("#addMore").onclick = () => $("#fileIn").click();
 $("#addPhoto").onclick = () => openCamera();
-$("#dtCancel").onclick = async () => { if (await ask("Discard this capture?", "Type YES to throw it away.", "") === "YES") { cap = null; show("home"); } };
+$("#dtCancel").onclick = async () => { if (await ask("Discard this capture?", "Type YES to throw it away.", "") === "YES") { const h = homeOf(); cap = null; show(h); } };
 
 // voice note
 let rec = null, recChunks = [], recT0 = 0, recTimer = null;
@@ -678,7 +731,8 @@ $("#send").onclick = async () => {
   const project = $("#proj").value === "__new" ? "" : $("#proj").value;
   if (project) localStorage.setItem("fc.lastProject", project);
   const when = new Date(), folder = `${stamp(when)}${project ? " " + safeName(project.split("/").pop()) : ""}`;
-  const files = [], meta = { app: "field-capture", version: VERSION, created: isoLocal(when), project, note, photos: [], files: [], voice: null };
+  const files = [], meta = { app: "field-capture", version: VERSION, created: isoLocal(when), project, note, photos: [], files: [], voice: null,
+    thread: cap.thread ? { id: cap.thread.id, title: cap.thread.title } : null, answers: cap.thread ? cap.answers : [] };
   for (const [i, p] of cap.photos.entries()) {
     const n = cap.photos.length > 1 ? `photo ${i + 1}` : "photo";
     let ob = p.orig, rot = 0;
@@ -704,7 +758,16 @@ $("#send").onclick = async () => {
   files.push({ name: "capture.json", blob: new Blob([JSON.stringify(meta, null, 2)], { type: "application/json" }) });   // last: marks the capture complete
   const total = files.reduce((s, f) => s + f.blob.size, 0);
   queue.push({ folder, files, rec: { folder, count: files.length - 1, total, done: 0, status: "queued", at: Date.now() } });
-  cap = null; show("home"); renderSent(); runQueue();
+  if (cap.thread) {
+    const bits = [];
+    if (cap.photos.length) bits.push(`📷 ${cap.photos.length} photo${cap.photos.length > 1 ? "s" : ""}`);
+    if (cap.files.length) bits.push(`📎 ${cap.files.length} file${cap.files.length > 1 ? "s" : ""}`);
+    if (cap.voice) bits.push("🎙 voice note");
+    const summary = bits.join(" · ") + (note ? (bits.length ? "\n" : "") + note.slice(0, 300) : "");
+    const l = pend.get(); l.unshift({ thread: cap.thread.id, folder, at: Date.now(), answers: cap.answers, summary, status: "queued" }); pend.set(l);
+    touchThread(cap.thread.id);
+  }
+  const h = homeOf(); cap = null; show(h); if (h === "thread") renderThread(); renderSent(); runQueue();
 };
 async function runQueue() {
   if (running) return; running = true;
@@ -720,12 +783,110 @@ async function runQueue() {
       r.status = "sent";
     } catch (e) { r.status = "failed"; r.error = String(e.message || e).slice(0, 120); }
     queue.shift(); const l = sentList(); l.unshift(r); saveSent(l); renderSent();
+    const pl = pend.get(), pe = pl.find(x => x.folder === r.folder); if (pe) { pe.status = r.status; pend.set(pl); if (curThread?.id === pe.thread) renderThread(); }
     if (r.status === "sent") toast("Sent: " + r.folder);
   }
   try { await wake?.release(); } catch {} wake = null; running = false;
 }
 window.addEventListener("beforeunload", e => { if (queue.length) { e.preventDefault(); e.returnValue = ""; } });
 document.addEventListener("visibilitychange", async () => { if (document.visibilityState === "visible" && running && !wake) try { wake = await navigator.wakeLock.request("screen"); } catch {} });
+
+// ---------- Claude threads (Claude writes _threads/*.json; the app only reads them) ----------
+let threads = [], curThread = null, thrErr = "";
+const pend = { get() { try { return JSON.parse(localStorage.getItem("fc.pending") || "[]"); } catch { return []; } },
+               set(v) { localStorage.setItem("fc.pending", JSON.stringify(v.slice(0, 60))); } };
+function lastUsed() { try { return JSON.parse(localStorage.getItem("fc.thrUsed") || "{}"); } catch { return {}; } }
+function touchThread(id) { const u = lastUsed(); u[id] = Date.now(); localStorage.setItem("fc.thrUsed", JSON.stringify(u)); }
+const tms = iso => Date.parse(iso) || 0;
+function ago(t) { const s = (Date.now() - t) / 1000; return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 129600 ? Math.round(s / 3600) + " h ago" : new Date(t).toLocaleDateString(); }
+async function getJSON(path) {
+  try { const r = await dbx("content", "files/download", { path }, null, false); return await r.json(); }
+  catch (e) { if (/: 409 /.test(e.message)) return null; throw e; }
+}
+async function loadThreads() {
+  if (!tok.get()) { renderThreads(); return; }
+  try { const j = await getJSON("/_threads/index.json"); threads = j?.threads || []; localStorage.setItem("fc.threads", JSON.stringify(threads)); thrErr = ""; }
+  catch (e) { thrErr = "Couldn't reach Dropbox; showing the last list."; }
+  renderThreads();
+}
+function renderThreads() {
+  if (!threads.length) try { threads = JSON.parse(localStorage.getItem("fc.threads") || "[]"); } catch {}
+  const u = lastUsed(), box = $("#thrList"); box.textContent = "";
+  const list = threads.filter(t => t.status !== "closed").map(t => ({ ...t, used: Math.max(tms(t.updated), u[t.id] || 0) })).sort((a, b) => b.used - a.used);
+  $("#thrHint").textContent = thrErr || (list.length ? "" : "No threads yet. In a Claude chat, say “use Field Capture” and Claude opens one here.");
+  for (const t of list) {
+    const b = document.createElement("button"); b.className = "thr";
+    const top = document.createElement("div"); top.className = "top";
+    const n = document.createElement("span"); n.className = "ttl"; n.textContent = t.title; top.appendChild(n);
+    if (t.open) { const g = document.createElement("span"); g.className = "badge"; g.textContent = `${t.open} open`; top.appendChild(g); }
+    const sub = document.createElement("div"); sub.className = "sub";
+    sub.textContent = [ago(t.used), t.project ? t.project.split("/").pop() : "", t.last || ""].filter(Boolean).join(" · ");
+    b.append(top, sub); b.onclick = () => openThread(t.id); box.appendChild(b);
+  }
+}
+async function openThread(id, quiet) {
+  if (!quiet) { const t = threads.find(x => x.id === id) || {}; curThread = { id, title: t.title || "", project: t.project || "", items: [] }; delete $("#msgs").dataset.id; renderThread(); show("thread"); touchThread(id); }
+  try { const j = await getJSON(`/_threads/${id}.json`); if (j && curThread?.id === id) { curThread = j; renderThread(); } }
+  catch { if (!quiet) toast("Couldn't load the thread"); }
+}
+function renderThread() {
+  const t = curThread; if (!t) return;
+  $("#thrTitle").textContent = t.title || ""; $("#thrProj").textContent = t.project || "";
+  const box = $("#msgs"), first = box.dataset.id !== t.id || !(t.items || []).length, atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.textContent = "";
+  const items = t.items || [], got = new Set(items.filter(i => i.capture).map(i => i.capture));
+  const local = pend.get().filter(p => p.thread === t.id && !got.has(p.folder));
+  const sentFor = new Set(local.filter(p => p.status !== "failed").flatMap(p => p.answers || []));
+  const all = [...items.map(i => ({ ...i, ts: tms(i.at) })),
+               ...local.map(p => ({ kind: "pending", text: p.summary, ts: p.at, status: p.status }))].sort((a, b) => a.ts - b.ts);
+  let firstOpen = null;
+  for (const i of all) {
+    const d = document.createElement("div"); d.className = "msg";
+    if (i.kind === "ask") {
+      const st = i.status === "open" && sentFor.has(i.id) ? "sent" : i.status;
+      d.classList.add("ask"); if (st !== "open") d.classList.add("done");
+      const q = document.createElement("div"); q.className = "q"; q.textContent = st === "open" ? "CLAUDE ASKS" : st === "sent" ? "ANSWER SENT" : st === "answered" ? "✓ ANSWERED" : "NO LONGER NEEDED"; d.appendChild(q);
+      const x = document.createElement("div"); x.textContent = i.text; d.appendChild(x);
+      if (i.want) { const w = document.createElement("div"); w.className = "hint"; w.textContent = "Best answer: " + i.want; d.appendChild(w); }
+      if (st === "open") {
+        firstOpen ||= d;
+        const a = document.createElement("div"); a.className = "acts";
+        for (const [lbl, how] of [["📷 Photo", "photo"], ["📎 Files", "file"], ["📝 Answer", "note"]]) {
+          const b = document.createElement("button"); b.textContent = lbl; b.onclick = () => startReply(how, [i.id]); a.appendChild(b);
+        }
+        d.appendChild(a);
+      }
+    } else {
+      if (i.kind === "jeff" || i.kind === "pending") d.classList.add("me");
+      const x = document.createElement("div"); x.textContent = i.text || "(capture)"; d.appendChild(x);
+    }
+    const w = document.createElement("span"); w.className = "when";
+    w.textContent = (i.kind === "pending" ? (i.status === "failed" ? "failed to send · " : i.status === "sent" ? "sent, waiting for Claude · " : "sending · ") : "") + ago(i.ts);
+    d.appendChild(w); box.appendChild(d);
+  }
+  if (!all.length) { const h = document.createElement("p"); h.className = "hint"; h.textContent = "Nothing here yet."; box.appendChild(h); }
+  box.dataset.id = t.id;
+  if (first) requestAnimationFrame(() => firstOpen ? firstOpen.scrollIntoView({ block: "start" }) : (box.scrollTop = box.scrollHeight));
+  else if (atEnd) box.scrollTop = box.scrollHeight;
+}
+function startReply(how, answers = []) {
+  const t = curThread; newCap(); cap.thread = { id: t.id, title: t.title, project: t.project || "" }; cap.answers = answers;
+  if (how === "photo") openCamera();
+  else if (how === "file") $("#fileIn").click();
+  else { renderItems(); show("details"); setTimeout(() => $("#note").focus(), 100); }
+}
+$("#thrBack").onclick = () => { show("home"); renderThreads(); loadThreads(); };
+$("#thrRefresh").onclick = () => loadThreads();
+$("#tPhoto").onclick = () => startReply("photo");
+$("#tFile").onclick = () => startReply("file");
+$("#tNote").onclick = () => startReply("note");
+function refreshVisible() {
+  if (document.visibilityState !== "visible" || !tok.get()) return;
+  const sc = document.querySelector(".screen.show")?.id;
+  if (sc === "home") loadThreads(); else if (sc === "thread" && curThread) openThread(curThread.id, true);
+}
+setInterval(refreshVisible, 20000);
+document.addEventListener("visibilitychange", refreshVisible);
 
 // ---------- files shared from other apps (Android share sheet) ----------
 async function takeShared() {
@@ -749,9 +910,10 @@ async function takeShared() {
   if ("serviceWorker" in navigator) { try { await navigator.serviceWorker.register("sw.js"); } catch {} }
   refreshAcct(); fillProjects(); renderSent();
   if (tok.get()) loadProjects();
+  renderThreads(); loadThreads();
   if (q.has("share")) { history.replaceState(null, "", REDIRECT); if (!navigator.serviceWorker.controller) await new Promise(r => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true })); takeShared(); }
 })();
-window.__fc = { addPhoto, get cap() { return cap; }, show };
+window.__fc = { addPhoto, get cap() { return cap; }, show, openThread };
 </script>
 </body>
 </html>
