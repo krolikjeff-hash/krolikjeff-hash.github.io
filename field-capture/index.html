@@ -356,7 +356,12 @@ function drawItem(c, it, L) {
       const hl = L * 6; c.beginPath(); c.moveTo(b.x, b.y);
       c.lineTo(b.x - hl * Math.cos(ang - .45), b.y - hl * Math.sin(ang - .45));
       c.lineTo(b.x - hl * Math.cos(ang + .45), b.y - hl * Math.sin(ang + .45)); c.closePath(); c.fill();
-      if (it.text) label(c, it.text, a.x - Math.cos(ang) * L * 10, a.y - Math.sin(ang) * L * 10, L, it.color);
+      if (it.text) {                       // label beside the tail, pushed off the line on its upper side
+        let nx = -Math.sin(ang), ny = Math.cos(ang); if (ny > 0) { nx = -nx; ny = -ny; }
+        c.font = `600 ${L * 5.5}px system-ui,sans-serif`; const half = c.measureText(it.text).width / 2;
+        const off = L * 6 + half * Math.abs(nx);
+        label(c, it.text, a.x + nx * off, a.y + ny * off, L, it.color);
+      }
     } else {
       const tk = L * 4, nx = -Math.sin(ang) * tk, ny = Math.cos(ang) * tk;
       for (const q of [a, b]) { c.beginPath(); c.moveTo(q.x - nx, q.y - ny); c.lineTo(q.x + nx, q.y + ny); c.stroke(); }
