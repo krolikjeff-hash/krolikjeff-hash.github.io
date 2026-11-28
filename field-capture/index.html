@@ -33,6 +33,7 @@ header b{font-size:18px}
 .thr .ttl{font-weight:600}
 .badge{background:var(--warn);color:#000;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700;white-space:nowrap}
 .thr .sub{color:var(--dim);font-size:13px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge.wait{background:var(--line);color:var(--dim)}
 #thrHead{display:flex;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line)}
 #thrHead>div{min-width:0} #thrHead b{display:block}
 #msgs{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
@@ -818,7 +819,11 @@ function renderThreads() {
     const b = document.createElement("button"); b.className = "thr";
     const top = document.createElement("div"); top.className = "top";
     const n = document.createElement("span"); n.className = "ttl"; n.textContent = t.title; top.appendChild(n);
-    if (t.open) { const g = document.createElement("span"); g.className = "badge"; g.textContent = `${t.open} open`; top.appendChild(g); }
+    // open = asked and not yet answered from this phone; answers on their way to Claude count separately
+    const sent = new Set(pend.get().filter(p => p.thread === t.id && p.status !== "failed").flatMap(p => p.answers || []));
+    const ids = t.open_ids || null, openNow = ids ? ids.filter(x => !sent.has(x)).length : (t.open || 0), waiting = ids ? ids.length - openNow : 0;
+    if (openNow) { const g = document.createElement("span"); g.className = "badge"; g.textContent = `${openNow} open`; top.appendChild(g); }
+    else if (waiting) { const g = document.createElement("span"); g.className = "badge wait"; g.textContent = `${waiting} sent`; top.appendChild(g); }
     const sub = document.createElement("div"); sub.className = "sub";
     sub.textContent = [ago(t.used), t.project ? t.project.split("/").pop() : "", t.last || ""].filter(Boolean).join(" · ");
     b.append(top, sub); b.onclick = () => openThread(t.id); box.appendChild(b);
