@@ -820,7 +820,7 @@ function renderThreads() {
     const top = document.createElement("div"); top.className = "top";
     const n = document.createElement("span"); n.className = "ttl"; n.textContent = t.title; top.appendChild(n);
     // open = asked and not yet answered from this phone; answers on their way to Claude count separately
-    const sent = new Set(pend.get().filter(p => p.thread === t.id && p.status !== "failed").flatMap(p => p.answers || []));
+    const sent = new Set(pend.get().filter(p => p.thread === t.id && p.status !== "failed" && !(t.logged || []).includes(p.folder)).flatMap(p => p.answers || []));
     const ids = t.open_ids || null, openNow = ids ? ids.filter(x => !sent.has(x)).length : (t.open || 0), waiting = ids ? ids.length - openNow : 0;
     if (openNow) { const g = document.createElement("span"); g.className = "badge"; g.textContent = `${openNow} open`; top.appendChild(g); }
     else if (waiting) { const g = document.createElement("span"); g.className = "badge wait"; g.textContent = `${waiting} sent`; top.appendChild(g); }
