@@ -17,8 +17,8 @@ button.primary{background:var(--acc);border-color:var(--acc);font-weight:600}
 button[disabled]{opacity:.4}
 header{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 8px) 14px 8px;border-bottom:1px solid var(--line)}
 header b{font-size:18px}
-#acct{font-size:14px;padding:6px 10px}
-#acct.on{color:var(--ok);border-color:var(--ok)}
+#acct,#live{font-size:14px;padding:6px 10px}
+#acct.on,#live.on{color:var(--ok);border-color:var(--ok)}
 .screen{display:none;position:absolute;inset:0;top:var(--hdr,52px)}
 .screen.show{display:flex;flex-direction:column}
 #home{padding:16px;gap:16px;overflow:auto}
@@ -128,7 +128,7 @@ textarea{min-height:110px;resize:vertical}
 </style>
 </head>
 <body>
-<header id="hdr"><b>Field Capture</b><button id="acct">Connect Dropbox</button></header>
+<header id="hdr"><b>Field Capture</b><span><button id="live">Go live</button> <button id="acct">Connect Dropbox</button></span></header>
 
 <section id="home" class="screen show">
   <div class="tiles">
@@ -308,6 +308,7 @@ async function loadProjects() {
   fillProjects();
 }
 function refreshAcct() {
+  const lv = $("#live"); lv.textContent = fbUser ? "Live ✓" : "Go live"; lv.classList.toggle("on", !!fbUser);
   const on = !!tok.get(); const b = $("#acct");
   b.textContent = on ? "Dropbox ✓" : "Connect Dropbox"; b.classList.toggle("on", on);
   $("#homeHint").textContent = on ? "" : (APP_KEY ? "Connect Dropbox once before sending." : "Setup: Dropbox app key not set yet (captures can't be sent).");
@@ -758,7 +759,7 @@ $("#send").onclick = async () => {
   if (cap.voice) { meta.voice = "voice note" + extOf(cap.voice, ".webm"); files.push({ name: meta.voice, blob: cap.voice }); }
   files.push({ name: "capture.json", blob: new Blob([JSON.stringify(meta, null, 2)], { type: "application/json" }) });   // last: marks the capture complete
   const total = files.reduce((s, f) => s + f.blob.size, 0);
-  queue.push({ folder, files, rec: { folder, count: files.length - 1, total, done: 0, status: "queued", at: Date.now() } });
+  queue.push({ folder, files, thread: cap.thread ? cap.thread.id : null, rec: { folder, count: files.length - 1, total, done: 0, status: "queued", at: Date.now() } });
   if (cap.thread) {
     const bits = [];
     if (cap.photos.length) bits.push(`📷 ${cap.photos.length} photo${cap.photos.length > 1 ? "s" : ""}`);
@@ -782,6 +783,7 @@ async function runQueue() {
         base += f.blob.size;
       }
       r.status = "sent";
+      fbPing(j);
     } catch (e) { r.status = "failed"; r.error = String(e.message || e).slice(0, 120); }
     queue.shift(); const l = sentList(); l.unshift(r); saveSent(l); renderSent();
     const pl = pend.get(), pe = pl.find(x => x.folder === r.folder); if (pe) { pe.status = r.status; pend.set(pl); if (curThread?.id === pe.thread) renderThread(); }
@@ -791,6 +793,49 @@ async function runQueue() {
 }
 window.addEventListener("beforeunload", e => { if (queue.length) { e.preventDefault(); e.returnValue = ""; } });
 document.addEventListener("visibilitychange", async () => { if (document.visibilityState === "visible" && running && !wake) try { wake = await navigator.wakeLock.request("screen"); } catch {} });
+
+// ---------- Firebase live link (optional fast path; Dropbox stays the fallback and carries all files) ----------
+// Claude's PCs mirror the thread files to Firebase (fc/index, fc/threads/<id>) and the app listens, so replies show in
+// about a second. After each capture finishes uploading, the app writes a small ping (fc/sent) so the PC knows at once.
+// Sign-in is Google; the database rules allow only Jeff's account. The config below is public by design.
+const FB_CFG = { apiKey: "AIzaSyCtf9sIc40dYW8uj9Uyw_oeyIyR2RLl0r4", authDomain: "field-capture-45fa5.firebaseapp.com",
+  databaseURL: "https://field-capture-45fa5-default-rtdb.firebaseio.com", projectId: "field-capture-45fa5", appId: "1:39952201255:web:b952ebb341ad064d128002" };
+const FBV = "13.4.0";
+let fb = null, fbUser = null, fbIdxOff = null, fbThrOff = null;
+const arr = x => Array.isArray(x) ? x.filter(Boolean) : x ? Object.values(x) : [];   // the database drops empty lists
+async function fbStart() {
+  try {
+    const base = `https://www.gstatic.com/firebasejs/${FBV}/`;
+    const [A, U, D] = await Promise.all(["app", "auth", "database"].map(m => import(`${base}firebase-${m}.js`)));
+    const app = A.initializeApp(FB_CFG);
+    fb = { U, D, auth: U.getAuth(app), db: D.getDatabase(app) };
+    U.onAuthStateChanged(fb.auth, u => { fbUser = u; refreshAcct(); fbWatchIndex(); if (curThread) fbWatchThread(curThread.id); });
+  } catch (e) { fb = null; console.warn("Firebase unavailable", e); }
+}
+function fbLive() { return !!(fb && fbUser); }
+function fbErr(e) { console.warn("Firebase", e); toast("Live link refused (" + (e.code || e.message) + "); using Dropbox", 4000); }
+function fbWatchIndex() {
+  fbIdxOff?.(); fbIdxOff = null; if (!fbLive()) return;
+  fbIdxOff = fb.D.onValue(fb.D.ref(fb.db, "fc/index"), sn => { const v = sn.val(); if (v) applyIndex(v); }, e => { fbIdxOff = null; fbErr(e); });
+}
+function fbWatchThread(id) {
+  fbThrOff?.(); fbThrOff = null; if (!fbLive()) return;
+  fbThrOff = fb.D.onValue(fb.D.ref(fb.db, `fc/threads/${id}`), sn => { const v = sn.val(); if (v) applyThread(v); }, e => { fbThrOff = null; fbErr(e); });
+}
+async function fbPing(j) {   // "this capture has finished uploading": the PC waits for these exact files, then reports
+  if (!fbLive()) return;
+  try { await fb.D.push(fb.D.ref(fb.db, "fc/sent"), { folder: j.folder, files: j.files.map(f => ({ name: f.name, size: f.blob.size })),
+    thread: j.thread || null, at: fb.D.serverTimestamp() }); } catch (e) { console.warn("ping", e); }
+}
+$("#live").onclick = async () => {
+  if (!fb) { toast("Live link not loaded (offline?). Dropbox still works."); return; }
+  if (!fbUser) {
+    try { await fb.U.signInWithPopup(fb.auth, new fb.U.GoogleAuthProvider()); toast("Live: Claude's replies now arrive in seconds"); }
+    catch (e) { toast("Google sign-in failed: " + (e.code || e.message), 6000); }
+  } else if (await ask("Turn the live link off?", "Type YES to sign out of Google here. Dropbox keeps working.", "") === "YES") {
+    await fb.U.signOut(fb.auth);
+  }
+};
 
 // ---------- Claude threads (Claude writes _threads/*.json; the app only reads them) ----------
 let threads = [], curThread = null, thrErr = "";
@@ -804,11 +849,20 @@ async function getJSON(path) {
   try { const r = await dbx("content", "files/download", { path }, null, false); return await r.json(); }
   catch (e) { if (/: 409 /.test(e.message)) return null; throw e; }
 }
+let idxAt = 0;
+function applyIndex(v) {
+  const at = tms(v.updated); if (at && at < idxAt) return;
+  idxAt = at; threads = arr(v.threads); localStorage.setItem("fc.threads", JSON.stringify(threads)); thrErr = ""; renderThreads();
+}
+function applyThread(v) {
+  if (!curThread || v.id !== curThread.id) return;
+  if (tms(v.updated) < tms(curThread.updated || "")) return;
+  v.items = arr(v.items); curThread = v; renderThread();
+}
 async function loadThreads() {
   if (!tok.get()) { renderThreads(); return; }
-  try { const j = await getJSON("/_threads/index.json"); threads = j?.threads || []; localStorage.setItem("fc.threads", JSON.stringify(threads)); thrErr = ""; }
-  catch (e) { thrErr = "Couldn't reach Dropbox; showing the last list."; }
-  renderThreads();
+  try { const j = await getJSON("/_threads/index.json"); if (j) applyIndex(j); else renderThreads(); }
+  catch (e) { if (!fbLive()) thrErr = "Couldn't reach Dropbox; showing the last list."; renderThreads(); }
 }
 function renderThreads() {
   if (!threads.length) try { threads = JSON.parse(localStorage.getItem("fc.threads") || "[]"); } catch {}
@@ -830,8 +884,8 @@ function renderThreads() {
   }
 }
 async function openThread(id, quiet) {
-  if (!quiet) { const t = threads.find(x => x.id === id) || {}; curThread = { id, title: t.title || "", project: t.project || "", items: [] }; delete $("#msgs").dataset.id; renderThread(); show("thread"); touchThread(id); }
-  try { const j = await getJSON(`/_threads/${id}.json`); if (j && curThread?.id === id) { curThread = j; renderThread(); } }
+  if (!quiet) { const t = threads.find(x => x.id === id) || {}; curThread = { id, title: t.title || "", project: t.project || "", items: [] }; delete $("#msgs").dataset.id; renderThread(); show("thread"); touchThread(id); fbWatchThread(id); }
+  try { const j = await getJSON(`/_threads/${id}.json`); if (j) applyThread(j); }
   catch { if (!quiet) toast("Couldn't load the thread"); }
 }
 function renderThread() {
@@ -880,18 +934,21 @@ function startReply(how, answers = []) {
   else if (how === "file") $("#fileIn").click();
   else { renderItems(); show("details"); setTimeout(() => $("#note").focus(), 100); }
 }
-$("#thrBack").onclick = () => { show("home"); renderThreads(); loadThreads(); };
+$("#thrBack").onclick = () => { fbThrOff?.(); fbThrOff = null; show("home"); renderThreads(); loadThreads(); };
 $("#thrRefresh").onclick = () => loadThreads();
 $("#tPhoto").onclick = () => startReply("photo");
 $("#tFile").onclick = () => startReply("file");
 $("#tNote").onclick = () => startReply("note");
-function refreshVisible() {
+let lastPoll = 0;
+function refreshVisible(force) {
   if (document.visibilityState !== "visible" || !tok.get()) return;
+  if (fbLive() && force !== true && Date.now() - lastPoll < 60000) return;   // live: Dropbox check once a minute
+  lastPoll = Date.now();
   const sc = document.querySelector(".screen.show")?.id;
   if (sc === "home") loadThreads(); else if (sc === "thread" && curThread) openThread(curThread.id, true);
 }
 setInterval(refreshVisible, 20000);
-document.addEventListener("visibilitychange", refreshVisible);
+document.addEventListener("visibilitychange", () => refreshVisible(true));
 
 // ---------- files shared from other apps (Android share sheet) ----------
 async function takeShared() {
@@ -915,7 +972,7 @@ async function takeShared() {
   if ("serviceWorker" in navigator) { try { await navigator.serviceWorker.register("sw.js"); } catch {} }
   refreshAcct(); fillProjects(); renderSent();
   if (tok.get()) loadProjects();
-  renderThreads(); loadThreads();
+  renderThreads(); loadThreads(); fbStart();
   if (q.has("share")) { history.replaceState(null, "", REDIRECT); if (!navigator.serviceWorker.controller) await new Promise(r => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true })); takeShared(); }
 })();
 window.__fc = { addPhoto, get cap() { return cap; }, show, openThread };
